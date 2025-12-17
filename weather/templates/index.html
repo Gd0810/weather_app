@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Weather App</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    {% load static %}
+</head>
+<style>
+    body {
+    font-family: Arial, sans-serif;
+    background: #0f172a;
+    color: white;
+    text-align: center;
+}
+
+input, button {
+    padding: 10px;
+}
+
+.box {
+    background: #0b1220;
+    padding: 12px;
+    border-radius: 10px;
+    margin: 8px;
+    display: inline-block;
+}
+
+.hourly-container,
+.forecast-container {
+    display: flex;
+    gap: 8px;
+    justify-content: center;
+    flex-wrap: wrap;
+}
+
+.icon-large {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    justify-content: center;
+}
+
+.icon-large img {
+    width: 120px;
+    height: 120px;
+}
+
+.controls {
+    margin: 10px;
+}
+
+.unit-switch label {
+    margin-right: 8px;
+}
+
+</style>
+<body>
+
+<h1>🌤 Weather Dashboard</h1>
+
+<form method="POST">
+    {% csrf_token %}
+    <input type="text" name="city" placeholder="Enter city" required>
+    <button type="submit">Search</button>
+</form>
+
+{% if error %}
+<p style="color:red;">{{ error }}</p>
+{% endif %}
+
+{% if weather %}
+
+<div class="controls">
+    <div class="unit-switch">
+        <label>
+            <input type="radio" name="unit" value="C" checked> °C
+        </label>
+        <label>
+            <input type="radio" name="unit" value="F"> °F
+        </label>
+    </div>
+</div>
+
+<h2 id="city-name">{{ weather.city }}</h2>
+<h1 id="current-temp">{{ weather.temp }}°C</h1>
+<p id="description">{{ weather.description }}</p>
+
+<div class="icon-large">
+    <img id="current-icon"
+         src="https://openweathermap.org/img/wn/{{ weather.icon }}@4x.png"
+         alt="icon">
+    <div id="condition-emoji">☀️</div>
+</div>
+
+<p>Humidity: <span id="humidity">{{ weather.humidity }}%</span></p>
+<p>Wind: <span id="wind">{{ weather.wind_m_s }} m/s</span></p>
+
+<h2>24 Hour Forecast</h2>
+<div class="hourly-container">
+{% for h in hourly_data %}
+<div class="box hourly-item" data-temp="{{ h.temp }}">
+    <p class="hour">{{ h.time }}</p>
+    <img class="hour-icon" src="https://openweathermap.org/img/wn/{{ h.icon }}.png">
+    <p class="hour-temp">{{ h.temp }}°C</p>
+</div>
+{% endfor %}
+</div>
+
+<h2>7 Day Forecast</h2>
+<div class="forecast-container">
+{% for d in forecast %}
+<div class="box day-item" data-max="{{ d.temp_max }}" data-min="{{ d.temp_min }}">
+    <h4>{{ d.day }}</h4>
+    <img class="day-icon" src="https://openweathermap.org/img/wn/{{ d.icon }}.png">
+    <p class="day-temp">
+        <span class="tmax">{{ d.temp_max }}</span>° /
+        <span class="tmin">{{ d.temp_min }}</span>°
+    </p>
+</div>
+{% endfor %}
+</div>
+
+<h2>Temperature Trend (24h)</h2>
+<canvas id="tempChart"></canvas>
+
+<script id="hourly-data" type="application/json">
+    {{ hourly_temps_json|safe }}
+</script>
+
+<script>
+    const hourlyData = JSON.parse(document.getElementById('hourly-data').textContent || '{}');
+
+function cToF(c){ return Math.round(c * 9/5 + 32); }
+function fToC(f){ return Math.round((f - 32) * 5/9); }
+function mpsToKmph(m){ return Math.round(m * 3.6); }
+
+function updateCurrent(unit){
+    const tempNode = document.getElementById('current-temp');
+    const windNode = document.getElementById('wind');
+    const tempText = tempNode.textContent.trim();
+    let temp = parseInt(tempText);
+
+    if(unit === 'F') tempNode.textContent = cToF(temp) + '°F';
+    else {
+        if(tempText.includes('F')) tempNode.textContent = fToC(temp) + '°C';
+        else tempNode.textContent = temp + '°C';
+    }
+
+    let windText = windNode.textContent.trim();
+    let mps = windText.includes('m/s')
+        ? parseFloat(windText)
+        : parseFloat(windText) / 3.6;
+
+    windNode.textContent = mpsToKmph(mps) + ' km/h';
+}
+
+function updateTiles(unit){
+    document.querySelectorAll('.hourly-item').forEach(el => {
+        const base = parseInt(el.dataset.temp);
+        el.querySelector('.hour-temp').textContent =
+            unit === 'F' ? cToF(base) + '°F' : base + '°C';
+    });
+
+    document.querySelectorAll('.day-item').forEach(el => {
+        const max = parseInt(el.dataset.max);
+        const min = parseInt(el.dataset.min);
+        el.querySelector('.tmax').textContent = unit === 'F' ? cToF(max) : max;
+        el.querySelector('.tmin').textContent = unit === 'F' ? cToF(min) : min;
+    });
+}
+
+let tempChart = null;
+function buildChart(unit){
+    const labels = hourlyData.labels || [];
+    const temps = hourlyData.temps.map(t => unit === 'F' ? cToF(t) : t);
+
+    const ctx = document.getElementById('tempChart').getContext('2d');
+    if(tempChart) tempChart.destroy();
+
+    tempChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: labels,
+            datasets: [{
+                label: unit === 'F' ? 'Temperature (°F)' : 'Temperature (°C)',
+                data: temps,
+                tension: 0.4
+            }]
+        }
+    });
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    const radios = document.getElementsByName('unit');
+    let unit = 'C';
+
+    buildChart(unit);
+    updateCurrent(unit);
+
+    radios.forEach(r => r.addEventListener('change', e => {
+        unit = e.target.value;
+        updateCurrent(unit);
+        updateTiles(unit);
+        buildChart(unit);
+    }));
+
+    const desc = document.getElementById('description').textContent.toLowerCase();
+    const emojiMap = [
+        ['cloud', '☁️'], ['rain', '🌧️'], ['drizzle', '🌦️'],
+        ['clear', '☀️'], ['snow', '❄️'], ['thunder', '⛈️'],
+        ['mist', '🌫️'], ['fog', '🌫️']
+    ];
+
+    const match = emojiMap.find(([k]) => desc.includes(k));
+    document.getElementById('condition-emoji').textContent =
+        match ? match[1] : '🌤️';
+});
+
+</script>
+
+{% endif %}
+
+</body>
+</html>
