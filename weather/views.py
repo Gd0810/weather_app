@@ -4,7 +4,7 @@ from datetime import datetime
 from django.shortcuts import render
 from django.conf import settings
 
-API_KEY = getattr(settings, 'OPENWEATHER_API_KEY', '3d69e31131bee4b92ad2af2ba346e17d')
+API_KEY = getattr(settings, 'OPENWEATHER_API_KEY', 'your_default_api_key_here')
 
 
 def index(request):
